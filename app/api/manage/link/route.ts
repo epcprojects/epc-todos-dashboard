@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { TEAM_FOR_KIND, mediaKind, parseKey, platformOfPath } from '@/lib/manage-config';
 import { requireSession } from '@/lib/server/auth';
 import { setLink } from '@/lib/server/filelinks';
+import { syncFileToSheet, type SheetResult } from '@/lib/server/gsheets';
 import { ApiError, body, clientTz, handle, json } from '@/lib/server/http';
 import { changeStatuses, fetchLite, historyQuery } from '@/lib/server/tasks';
 
@@ -23,7 +24,10 @@ export const POST = handle(async (req: Request) => {
   if (!kind) throw new ApiError(400, 'Tasks can only be attached to pictures and videos.');
   await setLink(b.key, b.taskId, TEAM_FOR_KIND[kind], session.name, platformOfPath(p.path));
   let completed = false;
+  let sheet: SheetResult | undefined;
   if (b.taskId) {
+    // best effort: a sheet problem is reported but never undoes the attach
+    sheet = await syncFileToSheet({ platform: platformOfPath(p.path), fileName: p.name, kind, taskId: b.taskId });
     const actor = { role: session.role, name: session.name };
     const [t] = await fetchLite([b.taskId]);
     if (t && t.status !== 'completed') {
@@ -32,5 +36,5 @@ export const POST = handle(async (req: Request) => {
     }
     await historyQuery([{ id: b.taskId, msg: `File attached in Content Manage: ${p.path ? p.path + '/' : ''}${p.name}` }], actor);
   }
-  return json({ ok: true, completed });
+  return json({ ok: true, completed, sheet });
 });

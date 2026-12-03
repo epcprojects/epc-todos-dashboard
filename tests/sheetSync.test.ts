@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { colLetter, normName, planSheetWrite, splitCaption } from '@/lib/sheetSync';
+
+const H = ['Post Text', 'Media File Link', 'Tags', 'Post Type', 'Status', 'Post URL'];
+const input = { fileName: '13_Nov.png', kind: 'image' as const, caption: 'Hello world.\n\n#A #B #EndPointClients', title: 'T', postDate: '2026-11-13' };
+
+describe('sheet sync: caption and tags', () => {
+  it('moves trailing hashtags to Tags', () => {
+    expect(splitCaption('Hello world.\n\n#A #B #C')).toEqual({ text: 'Hello world.', tags: '#A #B #C' });
+    expect(splitCaption('One line text #A #B #C')).toEqual({ text: 'One line text', tags: '#A #B #C' });
+  });
+  it('keeps hashtags inside a sentence and handles no tags', () => {
+    expect(splitCaption('I love #design a lot.')).toEqual({ text: 'I love #design a lot.', tags: '' });
+    expect(splitCaption('')).toEqual({ text: '', tags: '' });
+  });
+});
+
+describe('sheet sync: what gets written', () => {
+  it('fills only the empty cells of an existing row and never touches the file name', () => {
+    const rows = [['', '13_Nov.png', '', 'Image', 'Ready', '']];
+    const p = planSheetWrite(H, rows, input);
+    expect(p).toEqual({ action: 'update', row: 2, cells: [{ col: 0, value: 'Hello world.' }, { col: 2, value: '#A #B #EndPointClients' }] });
+  });
+  it('does not overwrite text that is already there', () => {
+    const rows = [['Old text', '13_Nov.png', '#X', 'Image', 'Ready', '']];
+    expect(planSheetWrite(H, rows, input)).toEqual({ action: 'skip', reason: 'the sheet row is already filled' });
+  });
+  it('leaves an Uploaded post alone', () => {
+    const rows = [['', '13_Nov.png', '', 'Image', 'Uploaded', 'https://x']];
+    expect(planSheetWrite(H, rows, input).action).toBe('skip');
+  });
+  it('matches file names exactly: "13 Nov.png" is not "13_Nov.png"', () => {
+    expect(normName('12 Oct.mp4')).not.toBe(normName('12_Oct.mp4'));
+    const rows = [['', '13 Nov.png', '', 'Image', 'Ready', '']];
+    // a different spelling is a different file: it is added as its own row and the existing row is left untouched
+    expect(planSheetWrite(H, rows, input).action).toBe('append');
+    expect(planSheetWrite(H, [['', '13_Nov.png', '', 'Image', 'Ready', '']], input).action).toBe('update');
+    // a file that is not in the sheet at all is added with its exact name
+    expect(planSheetWrite(H, [['', '14_Nov.png', '', 'Image', 'Ready', '']], input).action).toBe('append');
+  });
+  it('appends a new row with the exact file name, Ready and no URL', () => {
+    const p = planSheetWrite(H, [['x', '12_Nov.png', '', 'Image', 'Ready', '']], input);
+    expect(p).toEqual({ action: 'append', values: ['Hello world.', '13_Nov.png', '#A #B #EndPointClients', 'Image', 'Ready', ''] });
+  });
+  it('YouTube layout: date, title, description, tags', () => {
+    const YH = ['Publish Date', 'Title', 'Description', 'Tags', 'Video URL / Drive File', 'Status', 'Video URL'];
+    const p = planSheetWrite(YH, [], { ...input, fileName: '13_Nov.mp4', kind: 'video' });
+    expect(p).toEqual({ action: 'append', values: ['2026-11-13', 'T', 'Hello world.', '#A #B #EndPointClients', '13_Nov.mp4', 'Ready', ''] });
+  });
+  it('YouTube sheet takes videos only', () => {
+    const YH = ['Publish Date', 'Title', 'Description', 'Tags', 'Video URL / Drive File', 'Status', 'Video URL'];
+    expect(planSheetWrite(YH, [], input).action).toBe('skip');
+  });
+  it('skips carousel images and formula-looking text is stored as text', () => {
+    expect(planSheetWrite(H, [], { ...input, fileName: '17.1_Oct.png' }).action).toBe('skip');
+    const p = planSheetWrite(H, [], { ...input, caption: '=HYPERLINK("x")' });
+    expect(p.action === 'append' && p.values[0]).toBe("'=HYPERLINK(\"x\")");
+  });
+  it('column letters', () => {
+    expect([colLetter(0), colLetter(25), colLetter(26)]).toEqual(['A', 'Z', 'AA']);
+  });
+});

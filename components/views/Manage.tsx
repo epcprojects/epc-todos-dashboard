@@ -521,8 +521,9 @@ export function ManageView() {
           const tid = go?.attach[item.idx];
           if (tid) {
             try {
-              const lr = await api<{ completed?: boolean }>('/api/manage/link', { body: { key: target.key, taskId: tid } });
+              const lr = await api<{ completed?: boolean; sheet?: { status: string; message: string } }>('/api/manage/link', { body: { key: target.key, taskId: tid } });
               if (lr.completed) completedTasks++;
+              if (lr.sheet?.status === 'failed') toast(lr.sheet.message, 'bad');
             } catch (e) {
               toast(`${item.file.name} was uploaded, but its task could not be attached: ${e instanceof Error ? e.message : 'unknown error'}`, 'bad');
             }
@@ -594,8 +595,9 @@ export function ManageView() {
     if (!attach.had && !attach.value) return setAttach(null);
     setAttach({ ...attach, busy: true, error: '' });
     try {
-      const lr = await api<{ completed?: boolean }>('/api/manage/link', { body: { key: attach.file.key, taskId: attach.value } });
-      toast(attach.value ? (lr.completed ? 'Task attached and marked completed' : 'Task attached') : 'Task removed from the file');
+      const lr = await api<{ completed?: boolean; sheet?: { status: string; message: string } }>('/api/manage/link', { body: { key: attach.file.key, taskId: attach.value } });
+      toast(attach.value ? (lr.completed ? 'Task attached and marked completed' : 'Task attached') + (lr.sheet?.status === 'ok' ? ` · ${lr.sheet.message}` : '') : 'Task removed from the file');
+      if (lr.sheet?.status === 'failed') toast(lr.sheet.message, 'bad');
       setAttach(null);
       await load();
     } catch (e) {
