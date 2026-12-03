@@ -1,6 +1,6 @@
 import { importPKCS8, SignJWT } from 'jose';
 import { captionOf } from '@/lib/text';
-import { SHEET_IDS, colLetter, planSheetWrite } from '@/lib/sheetSync';
+import { SHEET_IDS, colLetter, insertPosition, mediaColOf, planSheetWrite } from '@/lib/sheetSync';
 import { q, type Row } from './db';
 
 /** Result shown to the user after attaching a file; a sheet problem never undoes the attach. */
@@ -56,12 +56,13 @@ async function gfetch(url: string, tok: string, init?: RequestInit) {
 
 /** Reads the first tab of a sheet: its name, header row and the rows below. Read-only. */
 export async function readSheet(sheetId: string, tok: string) {
-  const meta = (await gfetch(`${API}/${sheetId}?fields=sheets.properties.title`, tok)) as { sheets?: { properties: { title: string } }[] };
+  const meta = (await gfetch(`${API}/${sheetId}?fields=sheets.properties(sheetId,title)`, tok)) as { sheets?: { properties: { sheetId: number; title: string } }[] };
   const title = meta.sheets?.[0]?.properties.title;
   if (!title) throw new Error('The sheet has no tab.');
+  const gid = meta.sheets?.[0]?.properties.sheetId ?? 0;
   const data = (await gfetch(`${API}/${sheetId}/values/${encodeURIComponent(`'${title}'`)}?valueRenderOption=FORMATTED_VALUE`, tok)) as { values?: string[][] };
   const all = data.values || [];
-  return { title, headers: all[0] || [], rows: all.slice(1) };
+  return { title, gid, headers: all[0] || [], rows: all.slice(1) };
 }
 
 /** Writes the file's caption, tags, type, status (and date/title for YouTube) into its platform's sheet. Never throws. */
@@ -86,6 +87,21 @@ export async function syncFileToSheet(opts: { platform: string | null; fileName:
     if (plan.action === 'skip') return { status: 'skipped', message: `${label} sheet unchanged: ${plan.reason}.` };
     const quoted = `'${sheet.title}'`;
     if (plan.action === 'append') {
+      // keep the sheet in date order: a new file goes before the first row with a later date; with none it goes at the end
+      const mc = mediaColOf(sheet.headers);
+      const pos = mc >= 0 ? insertPosition(sheet.rows.map((r) => String(r[mc] ?? '')), opts.fileName) : sheet.rows.length;
+      if (pos < sheet.rows.length) {
+        const at = pos + 1; // 0-based sheet row index (row 0 is the header)
+        await gfetch(`${API}/${sheetId}:batchUpdate`, tok, {
+          method: 'POST',
+          body: JSON.stringify({ requests: [{ insertDimension: { range: { sheetId: sheet.gid, dimension: 'ROWS', startIndex: at, endIndex: at + 1 }, inheritFromBefore: true } }] }),
+        });
+        await gfetch(`${API}/${sheetId}/values/${encodeURIComponent(`${quoted}!A${at + 1}`)}?valueInputOption=USER_ENTERED`, tok, {
+          method: 'PUT',
+          body: JSON.stringify({ values: [plan.values] }),
+        });
+        return { status: 'ok', message: `Added to the ${label} sheet in date order.` };
+      }
       await gfetch(`${API}/${sheetId}/values/${encodeURIComponent(quoted + '!A1')}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, tok, {
         method: 'POST',
         body: JSON.stringify({ values: [plan.values] }),

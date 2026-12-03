@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colLetter, normName, planSheetWrite, splitCaption } from '@/lib/sheetSync';
+import { colLetter, insertPosition, moveSteps, normName, planSheetWrite, sortedOrder, splitCaption } from '@/lib/sheetSync';
 
 const H = ['Post Text', 'Media File Link', 'Tags', 'Post Type', 'Status', 'Post URL'];
 const input = { fileName: '13_Nov.png', kind: 'image' as const, caption: 'Hello world.\n\n#A #B #EndPointClients', title: 'T', postDate: '2026-11-13' };
@@ -58,5 +58,29 @@ describe('sheet sync: what gets written', () => {
   });
   it('column letters', () => {
     expect([colLetter(0), colLetter(25), colLetter(26)]).toEqual(['A', 'Z', 'AA']);
+  });
+});
+
+describe('sheet sync: date order', () => {
+  const cells = ['12_Nov.png', '12_Nov.mp4', '13_Oct.png', '14_Oct.mp4', '12_Oct.png', '12 Oct.mp4', '17.1_Oct.png,17.2_Oct.png', '17_Oct.mp4', 'notes'];
+  it('sorts by month, day, pictures before videos, carousels by number; unnamed rows last', () => {
+    expect(sortedOrder(cells).map((i) => cells[i])).toEqual(['12_Oct.png', '12 Oct.mp4', '13_Oct.png', '14_Oct.mp4', '17.1_Oct.png,17.2_Oct.png', '17_Oct.mp4', '12_Nov.png', '12_Nov.mp4', 'notes']);
+  });
+  it('finds where a new file goes', () => {
+    const sorted = ['12_Oct.png', '12_Oct.mp4', '14_Oct.png', '14_Oct.mp4'];
+    expect(insertPosition(sorted, '13_Oct.png')).toBe(2);
+    expect(insertPosition(sorted, '12_Oct.mp4')).toBe(2);
+    expect(insertPosition(sorted, '15_Oct.png')).toBe(4);
+    expect(insertPosition(sorted, '11_Oct.png')).toBe(0);
+    expect(insertPosition(sorted, 'whatever.png')).toBe(4);
+  });
+  it('treats January after December as the next year', () => {
+    expect(sortedOrder(['02_Jan.png', '30_Dec.png', '12_Oct.png']).map((i) => ['02_Jan.png', '30_Dec.png', '12_Oct.png'][i])).toEqual(['12_Oct.png', '30_Dec.png', '02_Jan.png']);
+  });
+  it('move steps turn the current order into the target one', () => {
+    const target = sortedOrder(cells);
+    const cur = cells.map((_, i) => i);
+    for (const [from, to] of moveSteps(target)) cur.splice(to, 0, cur.splice(from, 1)[0]);
+    expect(cur).toEqual(target);
   });
 });

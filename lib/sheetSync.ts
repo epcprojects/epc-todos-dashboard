@@ -105,6 +105,64 @@ export function planSheetWrite(headers: string[], rows: string[][], input: Sheet
   return cells.length ? { action: 'update', row: idx + 2, cells } : { action: 'skip', reason: 'the sheet row is already filled' };
 }
 
+/* ---------- keeping the sheet sorted by the date in the file name ---------- */
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** Index of the media-file column ("Media File Link" / "Video URL / Drive File"), -1 when absent. */
+export const mediaColOf = (headers: string[]) => colOf(headers, ['media file link', 'video url / drive file']);
+
+/** "12_Oct.png", "12 Oct.mp4", "17.2_Oct.png" -> month, day, kind (pictures before videos of the same day), carousel number. null when the name has no such date. */
+function nameKey(name: string): { m: number; d: number; k: number; s: number } | null {
+  const x = /^(\d{1,2})(?:\.(\d+))?[ _]([A-Za-z]{3})/.exec(String(name || '').trim());
+  if (!x) return null;
+  const m = MONTHS.indexOf(x[3].toLowerCase());
+  if (m < 0) return null;
+  return { m, d: Number(x[1]), k: /\.(mp4|mov|webm|m4v)\s*$/i.test(name) ? 1 : 0, s: Number(x[2] || 0) };
+}
+
+/** Sort keys of media cells (a carousel cell "17.1_Oct.png,17.2_Oct.png" is keyed by its first file). Months after the year end (Jan–Jun next to Oct–Dec) count as the next year. */
+function sortKeys(cells: string[]): (number[] | null)[] {
+  const parsed = cells.map((c) => nameKey(String(c || '').split(',')[0]));
+  const ms = parsed.filter(Boolean).map((k) => (k as { m: number }).m);
+  const wrap = ms.some((m) => m >= 9) && ms.some((m) => m <= 2);
+  return parsed.map((k) => (k ? [wrap && k.m <= 5 ? k.m + 12 : k.m, k.d, k.k, k.s] : null));
+}
+const cmpKey = (a: number[], b: number[]) => {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+};
+
+/** Order the rows should be in: indexes into `cells`, by the date in the file name. Rows without such a date keep their relative order after the others. */
+export function sortedOrder(cells: string[]): number[] {
+  const keys = sortKeys(cells);
+  const idx = cells.map((_, i) => i);
+  const dated = idx.filter((i) => keys[i]).sort((a, b) => cmpKey(keys[a] as number[], keys[b] as number[]) || a - b);
+  return [...dated, ...idx.filter((i) => !keys[i])];
+}
+
+/** Where a new file's row goes: the index (among the data rows) to insert it before; cells.length means "at the end". */
+export function insertPosition(cells: string[], fileName: string): number {
+  const keys = sortKeys([...cells, fileName]);
+  const mine = keys[cells.length];
+  if (!mine) return cells.length;
+  const i = keys.slice(0, cells.length).findIndex((k) => k && cmpKey(k, mine) > 0);
+  return i < 0 ? cells.length : i;
+}
+
+/** The row moves that turn the current order into `target` (data-row indexes, applied one after another): [from, to]. */
+export function moveSteps(target: number[]): [number, number][] {
+  const cur = target.map((_, i) => i);
+  const steps: [number, number][] = [];
+  for (let i = 0; i < target.length; i++) {
+    if (cur[i] === target[i]) continue;
+    const j = cur.indexOf(target[i]);
+    steps.push([j, i]);
+    cur.splice(i, 0, cur.splice(j, 1)[0]);
+  }
+  return steps;
+}
+
 /** 0 -> A, 25 -> Z, 26 -> AA */
 export function colLetter(i: number): string {
   let s = '';
