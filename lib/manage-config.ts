@@ -34,6 +34,41 @@ export function mediaKind(name: string): MediaKind | null {
   const e = extOf(name);
   return IMAGE_EXTENSIONS.includes(e) ? 'image' : VIDEO_EXTENSIONS.includes(e) ? 'video' : null;
 }
+
+const FILE_DATE_MONTHS: Record<string, number> = {
+  jan: 0,
+  feb: 1,
+  mar: 2,
+  apr: 3,
+  may: 4,
+  jun: 5,
+  jul: 6,
+  aug: 7,
+  sep: 8,
+  oct: 9,
+  nov: 10,
+  dec: 11,
+};
+
+/** Reads the calendar date embedded in names such as "30_Oct.mp4". The year is intentionally implicit. */
+export function filenameDate(name: string): number | null {
+  const match = name.match(/(?:^|[^a-z0-9])(\d{1,2})[\s_.-]+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?=$|[^a-z])/i);
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = FILE_DATE_MONTHS[match[2].toLowerCase()];
+  if (day < 1 || day > new Date(2000, month + 1, 0).getDate()) return null;
+  return month * 32 + day;
+}
+
+/** Sorts dated filenames first, using only their embedded day/month date. */
+export function compareFilenameDates(a: string, b: string, order: 'newest' | 'oldest'): number {
+  const aDate = filenameDate(a);
+  const bDate = filenameDate(b);
+  if (aDate !== null && bDate !== null && aDate !== bDate) return order === 'newest' ? bDate - aDate : aDate - bDate;
+  if (aDate !== null && bDate === null) return -1;
+  if (aDate === null && bDate !== null) return 1;
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+}
 /**
  * The platform a folder stands for, as the lowercase word a task's platform contains ("linkedin", "tiktok" …):
  * the first folder below Automation-Folder when it is one of the five platform folders, otherwise null

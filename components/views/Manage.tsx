@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { TodayGallery } from '../TodayGallery';
 import { LazyThumb } from '../LazyThumb';
 import { TODAY_FOLDER, recentMedia } from '@/lib/recent';
-import { ALLOWED_EXTENSIONS, FOLDERS, IMAGE_EXTENSIONS, MAX_FILES_PER_UPLOAD_REQUEST, MAX_FILE_BYTES, ROOT_PREFIX, VIDEO_EXTENSIONS, extOf, folderByKey, formatBytes, isAllowedName, mediaKind, platformOfPath, sanitizeName, type FileLink, type ManageFile, type MediaKind, type TaskOption } from '@/lib/manage-config';
+import { ALLOWED_EXTENSIONS, FOLDERS, IMAGE_EXTENSIONS, MAX_FILES_PER_UPLOAD_REQUEST, MAX_FILE_BYTES, ROOT_PREFIX, VIDEO_EXTENSIONS, compareFilenameDates, extOf, folderByKey, formatBytes, isAllowedName, mediaKind, platformOfPath, sanitizeName, type FileLink, type ManageFile, type MediaKind, type TaskOption } from '@/lib/manage-config';
 import { api, lsGet, lsSet, readLocation, sleep, writeLocation } from '@/lib/client/api';
 import { uploadToS3 } from '@/lib/client/s3upload';
 import { STATUS, type Status } from '@/lib/constants';
@@ -18,7 +18,7 @@ import { TaskPicker } from '../manage/TaskPicker';
 import { useApp } from '../store';
 import { PageHeader, PlatPills } from '../ui';
 
-type SortKey = 'name' | 'size' | 'date';
+type SortOrder = 'newest' | 'oldest';
 interface UploadItem {
   id: number;
   name: string;
@@ -256,8 +256,7 @@ export function ManageView() {
   const [mkdir, setMkdir] = useState<{ name: string; error: string; busy: boolean } | null>(null);
   const [view, setView] = useState<'list' | 'grid'>('list');
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<SortKey>('name');
-  const [desc, setDesc] = useState(true); // names start Z → A
+  const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
   const [only, setOnly] = useState<'' | MediaKind>('');
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [shown, setShown] = useState(PAGE);
@@ -366,13 +365,9 @@ export function ManageView() {
   const list = useMemo(() => {
     const term = q.trim().toLowerCase();
     const l = inFolder.filter((f) => (!term || f.name.toLowerCase().includes(term)) && (!only || mediaKind(f.name) === only));
-    const dir = desc ? -1 : 1;
-    l.sort((a, b) => {
-      const c = sort === 'size' ? a.size - b.size : sort === 'date' ? a.lastModified.localeCompare(b.lastModified) : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-      return c * dir || a.name.localeCompare(b.name);
-    });
+    l.sort((a, b) => compareFilenameDates(a.name, b.name, sortOrder));
     return l;
-  }, [inFolder, q, sort, desc, only]);
+  }, [inFolder, q, sortOrder, only]);
   const visible = list.slice(0, shown);
   // the next page loads by itself shortly before the end of the list comes into view
   const moreRef = useRef<HTMLDivElement>(null);
@@ -725,16 +720,12 @@ export function ManageView() {
                 <input className="inp" type="search" value={q} placeholder={`Search in ${hereLabel(path)}…`} onChange={(e) => { setQ(e.target.value); setShown(PAGE); }} />
               </label>
               <label className="field">
-                <span>Sort by</span>
-                <select className="inp" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-                  <option value="name">Name</option>
-                  <option value="size">Size</option>
-                  <option value="date">Date modified</option>
+                <span>Sort</span>
+                <select className="inp" value={sortOrder} onChange={(e) => { setSortOrder(e.target.value as SortOrder); setShown(PAGE); }}>
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
                 </select>
               </label>
-              <button className="btn" onClick={() => setDesc((d) => !d)} aria-label="Reverse sort order" title="Reverse sort order">
-                {sort === 'name' ? (desc ? 'Z → A' : 'A → Z') : sort === 'size' ? (desc ? 'Largest first' : 'Smallest first') : desc ? 'Newest first' : 'Oldest first'}
-              </button>
               {!lockedKind && <div className="row" role="group" aria-label="Show only">
                 {(
                   [
