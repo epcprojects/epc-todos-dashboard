@@ -69,6 +69,32 @@ export function compareFilenameDates(a: string, b: string, order: 'newest' | 'ol
   if (aDate === null && bDate !== null) return 1;
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 }
+
+/** Latest content date in a folder, taken from file names rather than upload timestamps. */
+export function latestFilenameDate(files: Pick<ManageFile, 'name' | 'lastModified'>[]): string | null {
+  let latest: string | null = null;
+  for (const file of files) {
+    const ordinal = filenameDate(file.name);
+    if (ordinal === null) continue;
+    const uploaded = new Date(file.lastModified);
+    if (Number.isNaN(uploaded.getTime())) continue;
+    const month = Math.floor(ordinal / 32);
+    const day = ordinal % 32;
+    // File names omit the year. Choose the calendar date nearest the upload time,
+    // which also handles a December file uploaded in January (and vice versa).
+    const year = uploaded.getUTCFullYear();
+    const candidates = [year - 1, year, year + 1]
+      .map((y) => new Date(Date.UTC(y, month, day)))
+      .filter((date) => date.getUTCMonth() === month && date.getUTCDate() === day);
+    if (!candidates.length) continue;
+    const date = candidates.reduce((best, candidate) =>
+      Math.abs(candidate.getTime() - uploaded.getTime()) < Math.abs(best.getTime() - uploaded.getTime()) ? candidate : best,
+    );
+    const iso = date.toISOString().slice(0, 10);
+    if (latest === null || iso > latest) latest = iso;
+  }
+  return latest;
+}
 /**
  * The platform a folder stands for, as the lowercase word a task's platform contains ("linkedin", "tiktok" …):
  * the first folder below Automation-Folder when it is one of the five platform folders, otherwise null

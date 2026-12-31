@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { TodayGallery } from '../TodayGallery';
 import { LazyThumb } from '../LazyThumb';
 import { TODAY_FOLDER, recentMedia } from '@/lib/recent';
-import { ALLOWED_EXTENSIONS, FOLDERS, IMAGE_EXTENSIONS, MAX_FILES_PER_UPLOAD_REQUEST, MAX_FILE_BYTES, ROOT_PREFIX, VIDEO_EXTENSIONS, compareFilenameDates, extOf, folderByKey, formatBytes, isAllowedName, mediaKind, platformOfPath, sanitizeName, type FileLink, type ManageFile, type MediaKind, type TaskOption } from '@/lib/manage-config';
+import { ALLOWED_EXTENSIONS, FOLDERS, IMAGE_EXTENSIONS, MAX_FILES_PER_UPLOAD_REQUEST, MAX_FILE_BYTES, ROOT_PREFIX, VIDEO_EXTENSIONS, compareFilenameDates, extOf, folderByKey, formatBytes, isAllowedName, latestFilenameDate, mediaKind, platformOfPath, sanitizeName, type FileLink, type ManageFile, type MediaKind, type TaskOption } from '@/lib/manage-config';
 import { api, lsGet, lsSet, readLocation, sleep, writeLocation } from '@/lib/client/api';
 import { uploadToS3 } from '@/lib/client/s3upload';
 import { STATUS, type Status } from '@/lib/constants';
@@ -335,6 +335,7 @@ export function ManageView() {
     }
   };
   const inFolder = useMemo(() => files.filter((f) => f.path === path && (!lockedKind || mediaKind(f.name) === lockedKind)), [files, path, lockedKind]);
+  const uploadedThrough = useMemo(() => latestFilenameDate(files.filter((f) => f.path === path)), [files, path]);
   // folders directly below the current location: from file paths and from folder markers (empty folders); the five standard folders always show at the top
   const children = useMemo(() => {
     const base = path ? path + '/' : '';
@@ -1068,7 +1069,7 @@ export function ManageView() {
                       <FileBadge name={f.name} />
                       <span className="min-w-0 break-all">{f.name}</span>
                     </div>
-                    <TaskPicker kind={k} platform={platformOfPath(path)} platformLabel={platformOfPath(path) ? label(path.split('/')[0]) : undefined} options={opts[k] ?? null} value={pend.attach[idx] ?? null} onChange={(id) => setPend((p) => (p ? { ...p, attach: { ...p.attach, [idx]: id } } : p))} />
+                    <TaskPicker kind={k} platform={platformOfPath(path)} platformLabel={platformOfPath(path) ? label(path.split('/')[0]) : undefined} afterDate={uploadedThrough} options={opts[k] ?? null} value={pend.attach[idx] ?? null} onChange={(id) => setPend((p) => (p ? { ...p, attach: { ...p.attach, [idx]: id } } : p))} />
                   </div>
                 );
               })}

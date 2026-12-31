@@ -25,7 +25,7 @@ function haystack(o: TaskOption): string {
 }
 
 /** "Attach a task" dropdown with search. The list opens inline (not as a floating layer) so it works inside dialogs. */
-export function TaskPicker({ kind, value, onChange, options, id, currentTitle, platform, platformLabel }: { kind: MediaKind; value: string | null; onChange: (id: string | null) => void; options: TaskOption[] | null; id?: string; currentTitle?: string; platform?: string | null; platformLabel?: string }) {
+export function TaskPicker({ kind, value, onChange, options, id, currentTitle, platform, platformLabel, afterDate }: { kind: MediaKind; value: string | null; onChange: (id: string | null) => void; options: TaskOption[] | null; id?: string; currentTitle?: string; platform?: string | null; platformLabel?: string; afterDate?: string | null }) {
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState('');
   const cur = value && options ? options.find((o) => o.id === value) : null;
@@ -36,11 +36,12 @@ export function TaskPicker({ kind, value, onChange, options, id, currentTitle, p
     const has = (h: string, w: string) => (/^\d+$/.test(w) ? new RegExp(`(^|[^0-9])${w}([^0-9]|$)`).test(h) : h.includes(w));
     const l = (options || []).filter((o) => {
       if (platform && !o.platform.toLowerCase().includes(platform)) return false; // a LinkedIn file only offers LinkedIn tasks
+      if (afterDate && (!o.postDate || o.postDate <= afterDate)) return false;
       const h = haystack(o);
       return words.every((w) => has(h, w));
     });
     return l.slice(0, 60);
-  }, [options, term, platform]);
+  }, [options, term, platform, afterDate]);
 
   return (
     <div className="tp">
@@ -54,7 +55,7 @@ export function TaskPicker({ kind, value, onChange, options, id, currentTitle, p
             <Search className="size-4 text-muted-foreground" />
             <input autoFocus placeholder={platform ? 'Search by title or date…' : 'Search by title, platform or date…'} value={term} onChange={(e) => setTerm(e.target.value)} aria-label="Search tasks" />
           </label>
-          {platform ? <div className="tp-note tp-only">Showing {platformLabel || platform} tasks only</div> : null}
+          {platform || afterDate ? <div className="tp-note tp-only">Showing {platformLabel || platform ? `${platformLabel || platform} tasks` : 'tasks'}{afterDate ? ` after ${fmtDate(afterDate)}` : ' only'}</div> : null}
           <ul className="tp-list" role="listbox" aria-label={`${WHO[kind]} tasks`}>
             <li>
               <button
@@ -71,7 +72,7 @@ export function TaskPicker({ kind, value, onChange, options, id, currentTitle, p
               </button>
             </li>
             {options === null ? <li className="tp-note">Loading…</li> : null}
-            {options && !shown.length ? <li className="tp-note">{term.trim() ? 'No task matches.' : `No ${platformLabel ? platformLabel + ' ' : ''}${WHO[kind]} tasks.`}</li> : null}
+            {options && !shown.length ? <li className="tp-note">{term.trim() ? 'No task matches.' : afterDate ? 'No later tasks available.' : `No ${platformLabel ? platformLabel + ' ' : ''}${WHO[kind]} tasks.`}</li> : null}
             {shown.map((o) => (
               <li key={o.id}>
                 <button
