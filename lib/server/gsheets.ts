@@ -1,6 +1,7 @@
 import { importPKCS8, SignJWT } from 'jose';
 import { captionOf } from '@/lib/text';
-import { SHEET_IDS, colLetter, insertPosition, mediaColOf, planSheetWrite } from '@/lib/sheetSync';
+import { SHEET_IDS, colLetter, insertPosition, mediaColOf, planSheetRemovals, planSheetWrite } from '@/lib/sheetSync';
+import { parseKey, platformOfPath } from '@/lib/manage-config';
 import { q, type Row } from './db';
 
 /** Result shown to the user after attaching a file; a sheet problem never undoes the attach. */
@@ -120,4 +121,43 @@ export async function syncFileToSheet(opts: { platform: string | null; fileName:
     console.error('sheet sync failed', e);
     return { status: 'failed', message: `Saved here, but the ${label} sheet was not updated: ${e instanceof Error ? e.message : 'unknown error'}` };
   }
+}
+
+/** Best-effort sheet cleanup after storage deletion. Each matching row is identified by its exact media filename. */
+export async function removeFilesFromSheets(keys: string[]): Promise<{ removed: number; failed: string[] }> {
+  const groups = new Map<string, { key: string; name: string }[]>();
+  const failed: string[] = [];
+  for (const key of keys) {
+    const file = parseKey(key);
+    const platform = file && platformOfPath(file.path);
+    if (!file || !platform || !SHEET_IDS[platform]) continue;
+    groups.set(platform, [...(groups.get(platform) || []), { key, name: file.name }]);
+  }
+  if (!groups.size) return { removed: 0, failed };
+  const cred = credentials();
+  if (!cred) return { removed: 0, failed: [...failed, ...[...groups.values()].flat().map((file) => file.key)] };
+  let removed = 0;
+  for (const [platform, files] of groups) {
+    try {
+      const sheetId = SHEET_IDS[platform];
+      const tok = await accessToken(cred.email, cred.key);
+      const sheet = await readSheet(sheetId, tok);
+      const plan = planSheetRemovals(sheet.headers, sheet.rows, files.map((file) => file.name));
+      failed.push(...files.filter((file) => plan.ambiguous.includes(file.name.trim())).map((file) => file.key));
+      if (!plan.changes.length) continue;
+      // Descending row order keeps the original indices valid as rows are removed.
+      const col = mediaColOf(sheet.headers);
+      const requests = [...plan.changes].sort((a, b) => b.rowIndex - a.rowIndex).map((change) =>
+        change.action === 'delete'
+          ? { deleteDimension: { range: { sheetId: sheet.gid, dimension: 'ROWS', startIndex: change.rowIndex, endIndex: change.rowIndex + 1 } } }
+          : { updateCells: { start: { sheetId: sheet.gid, rowIndex: change.rowIndex, columnIndex: col }, rows: [{ values: [{ userEnteredValue: { stringValue: change.media } }] }], fields: 'userEnteredValue' } },
+      );
+      await gfetch(`${API}/${sheetId}:batchUpdate`, tok, { method: 'POST', body: JSON.stringify({ requests }) });
+      removed += plan.changes.length;
+    } catch (e) {
+      console.error(`sheet removal failed for ${platform}`, e);
+      failed.push(...files.map((file) => file.key));
+    }
+  }
+  return { removed, failed: [...new Set(failed)] };
 }

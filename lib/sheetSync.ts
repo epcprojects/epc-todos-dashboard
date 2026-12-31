@@ -112,6 +112,33 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 /** Index of the media-file column ("Media File Link" / "Video URL / Drive File"), -1 when absent. */
 export const mediaColOf = (headers: string[]) => colOf(headers, ['media file link', 'video url / drive file']);
 
+export type SheetRemoval =
+  | { action: 'delete'; rowIndex: number }
+  | { action: 'update'; rowIndex: number; media: string };
+
+/** Remove exact filenames; keep a row when its media cell still names another file. */
+export function planSheetRemovals(headers: string[], rows: string[][], fileNames: string[]): { changes: SheetRemoval[]; ambiguous: string[] } {
+  const col = mediaColOf(headers);
+  if (col < 0) return { changes: [], ambiguous: fileNames };
+  const targets = new Set(fileNames.map(normName));
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    for (const name of String(row[col] ?? '').split(',').map(normName)) {
+      if (targets.has(name)) counts.set(name, (counts.get(name) || 0) + 1);
+    }
+  }
+  const ambiguous = [...targets].filter((name) => (counts.get(name) || 0) > 1);
+  const safeTargets = new Set([...targets].filter((name) => !ambiguous.includes(name)));
+  const changes: SheetRemoval[] = [];
+  rows.forEach((row, index) => {
+    const names = String(row[col] ?? '').split(',').map(normName).filter(Boolean);
+    const remaining = names.filter((name) => !safeTargets.has(name));
+    if (remaining.length === names.length) return;
+    changes.push(remaining.length ? { action: 'update', rowIndex: index + 1, media: remaining.join(',') } : { action: 'delete', rowIndex: index + 1 });
+  });
+  return { changes, ambiguous };
+}
+
 /** "12_Oct.png", "12 Oct.mp4", "17.2_Oct.png" -> month, day, kind (pictures before videos of the same day), carousel number. null when the name has no such date. */
 function nameKey(name: string): { m: number; d: number; k: number; s: number } | null {
   const x = /^(\d{1,2})(?:\.(\d+))?[ _]([A-Za-z]{3})/.exec(String(name || '').trim());

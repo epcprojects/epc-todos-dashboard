@@ -547,6 +547,8 @@ export function ManageView() {
           <br />
           <b>{names.slice(0, 8).join(', ')}</b>
           {names.length > 8 ? <> and {names.length - 8} more</> : null}
+          <br />
+          Matching entries in the platform Google Sheet will also be removed.
         </>
       ),
       ok: keys.length === 1 ? 'Delete file' : `Delete ${keys.length} files`,
@@ -555,8 +557,9 @@ export function ManageView() {
     if (!ok) return;
     setBusy(true);
     try {
-      const r = await api<{ deleted: number; failed: string[] }>('/api/manage/delete', { body: { keys } });
+      const r = await api<{ deleted: number; failed: string[]; sheet: { removed: number; failed: string[] } }>('/api/manage/delete', { body: { keys } });
       toast(r.failed.length ? `Deleted ${r.deleted}, ${r.failed.length} could not be deleted` : `Deleted ${r.deleted} ${r.deleted === 1 ? 'file' : 'files'}`, r.failed.length ? 'bad' : undefined);
+      if (r.sheet.failed.length) toast(`${r.sheet.failed.length} deleted ${r.sheet.failed.length === 1 ? 'file still has' : 'files still have'} a Google Sheet entry. Please remove it there.`, 'bad');
       setSel(new Set());
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not delete.', 'bad');

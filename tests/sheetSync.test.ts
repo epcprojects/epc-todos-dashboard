@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colLetter, insertPosition, moveSteps, normName, planSheetWrite, sortedOrder, splitCaption } from '@/lib/sheetSync';
+import { colLetter, insertPosition, moveSteps, normName, planSheetRemovals, planSheetWrite, sortedOrder, splitCaption } from '@/lib/sheetSync';
 
 const H = ['Post Text', 'Media File Link', 'Tags', 'Post Type', 'Status', 'Post URL'];
 const input = { fileName: '13_Nov.png', kind: 'image' as const, caption: 'Hello world.\n\n#A #B #EndPointClients', title: 'T', postDate: '2026-11-13' };
@@ -82,5 +82,18 @@ describe('sheet sync: date order', () => {
     const cur = cells.map((_, i) => i);
     for (const [from, to] of moveSteps(target)) cur.splice(to, 0, cur.splice(from, 1)[0]);
     expect(cur).toEqual(target);
+  });
+});
+
+describe('sheet sync: removals', () => {
+  it('deletes an exact filename row and preserves another file in a shared cell', () => {
+    const rows = [['First', '28_Nov.png'], ['Carousel', '29.1_Nov.png,29.2_Nov.png'], ['Other', '28 Nov.png']];
+    expect(planSheetRemovals(H, rows, ['28_Nov.png', '29.1_Nov.png'])).toEqual({
+      changes: [{ action: 'delete', rowIndex: 1 }, { action: 'update', rowIndex: 2, media: '29.2_Nov.png' }],
+      ambiguous: [],
+    });
+  });
+  it('does not choose between duplicate filename rows', () => {
+    expect(planSheetRemovals(H, [['', '28_Nov.png'], ['', '28_Nov.png']], ['28_Nov.png'])).toEqual({ changes: [], ambiguous: ['28_Nov.png'] });
   });
 });
