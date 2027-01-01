@@ -99,7 +99,7 @@ export function TaskPicker({ kind, value, onChange, options, id, currentTitle, p
           </ul>
         </div>
       ) : null}
-      {cur && cur.status !== 'completed' ? <p className="tp-hint">This task will be marked Completed when the file is attached.</p> : null}
+      {cur && cur.status !== 'completed' ? <p className="tp-hint">This task is completed after files are attached in all its listed platform folders.</p> : null}
     </div>
   );
 }

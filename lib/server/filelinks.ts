@@ -3,6 +3,7 @@ import type { FileLink, TaskOption } from '@/lib/manage-config';
 import { hasFounderColumn } from './tasks';
 import { q, type Row } from './db';
 import { ApiError } from './http';
+import { platformProgress } from '@/lib/platform-progress';
 
 const MIGRATION = 'Attaching tasks to files needs a one-time database update (migrations/003_file_tasks.sql). Run it in the Neon SQL Editor, then try again.';
 const missing = (e: unknown) => (e as { code?: string })?.code === '42P01';
@@ -60,6 +61,32 @@ export async function setLink(key: string, taskId: string | null, team: string, 
     if (missing(e)) throw new ApiError(409, MIGRATION);
     throw e;
   }
+}
+
+export async function linkedTaskIds(keys: string[]): Promise<string[]> {
+  if (!keys.length) return [];
+  try {
+    const rows = (await q(`SELECT DISTINCT task_id FROM file_tasks WHERE s3_key IN (SELECT jsonb_array_elements_text($1::jsonb))`, [JSON.stringify(keys)])) as Row[];
+    return rows.map((row) => String(row.task_id));
+  } catch (e) {
+    if (missing(e)) return [];
+    throw e;
+  }
+}
+
+export async function linkedPlatformProgress(taskIds: string[]) {
+  const progress = new Map<string, ReturnType<typeof platformProgress>>();
+  if (!taskIds.length) return progress;
+  const rows = (await q(`SELECT t.id, t.platform, f.s3_key FROM tasks t LEFT JOIN file_tasks f ON f.task_id = t.id
+    WHERE t.id IN (SELECT jsonb_array_elements_text($1::jsonb))`, [JSON.stringify(taskIds)])) as Row[];
+  const keys = new Map<string, { platforms: string; fileKeys: string[] }>();
+  for (const row of rows) {
+    const id = String(row.id);
+    if (!keys.has(id)) keys.set(id, { platforms: String(row.platform || ''), fileKeys: [] });
+    if (row.s3_key) keys.get(id)!.fileKeys.push(String(row.s3_key));
+  }
+  for (const [id, entry] of keys) progress.set(id, platformProgress(entry.platforms, entry.fileKeys));
+  return progress;
 }
 
 /** Housekeeping after a delete or rename; never blocks the file operation itself. */

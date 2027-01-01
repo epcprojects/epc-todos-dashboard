@@ -183,6 +183,30 @@ export async function changeStatuses(taskRows: TaskLite[], status: Task['status'
   ]);
 }
 
+/** File-linked tasks finish only after every listed platform folder has an attachment. */
+export async function reconcileFileTaskStatuses(ids: string[], actor: Actor, tz?: string) {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return [];
+  const { linkedPlatformProgress } = await import('./filelinks');
+  const { statusForFileProgress } = await import('@/lib/platform-progress');
+  const rows = await fetchLite(unique);
+  const progressByTask = await linkedPlatformProgress(unique);
+  const changes = new Map<Task['status'], TaskLite[]>();
+  const results = [];
+  for (const task of rows) {
+    const progress = progressByTask.get(task.id);
+    if (!progress) continue;
+    const next = statusForFileProgress(task.status, progress);
+    if (next !== task.status) {
+      if (!changes.has(next)) changes.set(next, []);
+      changes.get(next)!.push(task);
+    }
+    results.push({ taskId: task.id, completed: next === 'completed' && task.status !== 'completed', done: progress.done, total: progress.total });
+  }
+  for (const [status, tasks] of changes) await changeStatuses(tasks, status, actor, tz);
+  return results;
+}
+
 export async function assignTeam(taskRows: TaskLite[], team: Team, actor: Actor, label = 'Reassigned') {
   const todo = taskRows.filter((t) => t.team !== team);
   if (!todo.length) return;

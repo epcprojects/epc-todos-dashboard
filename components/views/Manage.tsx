@@ -594,8 +594,8 @@ export function ManageView() {
     if (!attach.had && !attach.value) return setAttach(null);
     setAttach({ ...attach, busy: true, error: '' });
     try {
-      const lr = await api<{ completed?: boolean; sheet?: { status: string; message: string } }>('/api/manage/link', { body: { key: attach.file.key, taskId: attach.value } });
-      toast(attach.value ? (lr.completed ? 'Task attached and marked completed' : 'Task attached') + (lr.sheet?.status === 'ok' ? ` · ${lr.sheet.message}` : '') : 'Task removed from the file');
+      const lr = await api<{ completed?: boolean; progress?: { done: number; total: number }; sheet?: { status: string; message: string } }>('/api/manage/link', { body: { key: attach.file.key, taskId: attach.value } });
+      toast(attach.value ? (lr.completed ? 'Task attached and marked completed' : `Task attached${lr.progress?.total ? ` · ${lr.progress.done}/${lr.progress.total} platforms` : ''}`) + (lr.sheet?.status === 'ok' ? ` · ${lr.sheet.message}` : '') : 'Task removed from the file');
       if (lr.sheet?.status === 'failed') toast(lr.sheet.message, 'bad');
       setAttach(null);
       await load();
@@ -1039,7 +1039,7 @@ export function ManageView() {
                 Replace {pend.names.length === 1 ? 'it' : 'them'} or keep both?
               </>
             ) : (
-              'Optionally attach a task to each picture or video. Its caption then shows with the file, and the task is marked completed.'
+              'Optionally attach a task to each picture or video. Its caption then shows with the file. The task is completed when all its platform folders have files.'
             )}
           </DialogDescription>
           {pend && pend.names.length ? (
@@ -1102,7 +1102,7 @@ export function ManageView() {
           <DialogDescription className="text-sm break-all">
             {attach ? (
               <>
-                {attach.kind === 'image' ? 'A Graphic Designer task' : 'A Video Editor task'} for <b className="text-foreground">{attach.file.name}</b>. Its caption shows with the file, and the task is marked completed.
+                {attach.kind === 'image' ? 'A Graphic Designer task' : 'A Video Editor task'} for <b className="text-foreground">{attach.file.name}</b>. Its caption shows with the file. The task is completed when all its platform folders have files.
               </>
             ) : null}
           </DialogDescription>
